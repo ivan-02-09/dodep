@@ -1,22 +1,27 @@
-# SKILL #14 — rust-performance.skill.md
-
-```markdown
 # rust-performance.skill.md
 # GAMBLING PLATFORM — RUST PERFORMANCE OPTIMIZATION
-# Version: 1.0.0 | Format: B (400-600 lines)
+# Version: 1.1.0
 # Loaded by: Rust Core Agent
 
 # ============================================================
 # SECTION 1: CONTEXT
 # ============================================================
 
-Rust services handle 80% of platform traffic.
-Performance targets:
-  p50: < 2ms, p95: < 10ms, p99: < 50ms
-  Throughput: 10K+ req/sec per instance
-  Memory: 150-500 MB per instance (stable, no growth)
+Rust services handle latency-sensitive and high-throughput platform paths. Use the service SLO and a realistic workload to set targets; do not treat generic figures as universal guarantees.
 
-Profile BEFORE optimizing. Premature optimization is the root of all evil.
+Set the metric before optimizing: p95/p99 latency, throughput, memory, allocation rate, or binary size. If no target or workload is known, propose a measurable one. Profile before changing code. For cold or I/O-bound paths, prefer clear idiomatic code and do not claim a performance improvement without measurements.
+
+## Performance workflow
+
+1. **Establish the workload.** Record representative input sizes, concurrency, and the target metric.
+2. **Measure a baseline.** Use a release benchmark with realistic inputs and `std::hint::black_box`; repeat on the same machine. Treat changes within run-to-run noise as no improvement.
+3. **Profile the bottleneck.** Use `cargo flamegraph`, `samply`, or `perf` for CPU; use DHAT or heaptrack for allocations. Name the measured top costs before changing code.
+4. **Change one major cost at a time.** Start with algorithm and data structure, then allocation/copies, memory layout, I/O batching, parallelism, and finally compiler settings.
+5. **Re-measure after every change.** Continue while the profile shows a meaningful bottleneck and stop when the target is met or the profile is flat.
+6. **Preserve behavior.** Cover touched edge cases and confirm output and financial semantics remain unchanged.
+7. **Report evidence.** State the baseline and result, benchmark/profile commands, workload, changes made, and anything left unmeasured. Do not call a change faster without a measurement.
+
+Before adding a helper or type on a hot path, search the repository for an existing equivalent and reuse or generalize it. Avoid introducing near-duplicate implementations.
 
 # ============================================================
 # SECTION 2: ALLOCATION AWARENESS
@@ -126,7 +131,7 @@ use dashmap::DashMap;
 
 // Subscription manager: millions of reads, few writes
 let subscriptions: DashMap<Topic, Vec<Sender>> = DashMap::new();
-// Lock-free reads, per-shard write locks
+// Sharded map with per-shard synchronization; benchmark against alternatives.
 
 // ── Atomic counters for metrics ──
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -157,8 +162,8 @@ SECTION 5: DATABASE PERFORMANCE
 ============================================================
 text
 
-1. USE INDEXES for every WHERE clause pattern
-   CREATE INDEX idx_bets_user_status ON bets(user_id, status);
+1. REVIEW indexes for hot WHERE/order patterns using query plans and production-like data.
+   Add indexes when they improve measured queries; each index adds storage and write cost.
 
 2. USE prepared statements (SQLx does this automatically with query!)
 
@@ -178,8 +183,8 @@ text
    ✅ Call external API → begin tx → write → commit
 
 7. USE connection pool wisely
-   max_connections = 2 × CPU cores (not hundreds)
-   Monitor pool wait time → alert if > 100ms
+   Size pools from database limits and measured concurrency, not a fixed CPU multiplier.
+   Monitor pool wait time and set alerts from the service SLO.
 ============================================================
 SECTION 6: CACHE PERFORMANCE
 ============================================================
@@ -212,9 +217,8 @@ SECTION 7: PROFILING TOOLS
 text
 
 CONTINUOUS PROFILING (production):
-  Pyroscope agent integrated into each service
-  CPU + memory flame graphs 24/7
-  Overhead < 2%
+  CPU + memory flame graphs where supported by the service's observability setup
+  Measure profiler overhead in the target environment before enabling broadly
 
 DEVELOPMENT PROFILING:
   cargo flamegraph — generate flame graph from binary
@@ -229,7 +233,7 @@ METRICS TO WATCH:
   p99 latency per endpoint (VictoriaMetrics)
   Memory RSS over time (should be flat, not growing)
   DB query duration (pg_stat_statements)
-  Cache hit rate (should be > 95%)
+  Cache hit rate against a workload-specific target
   GC pauses: N/A (Rust has no GC — this is the advantage)
   Allocation rate (Pyroscope memory profile)
 ============================================================
@@ -239,11 +243,14 @@ toml
 
 # Cargo.toml [profile.release]
 [profile.release]
-lto = "thin"         # link-time optimization (10-20% faster)
+lto = "thin"         # project default; measure tradeoffs before changing
 codegen-units = 1    # better optimization, slower compile
 strip = "symbols"    # smaller binary
 panic = "abort"      # smaller binary, no unwinding overhead
 opt-level = 3        # maximum optimization
+
+# Keep the project's thin LTO setting as the default. Try lto = "fat" only
+# as a measured experiment when the build-time and binary-size tradeoff fits.
 
 # For even smaller binary:
 # opt-level = "z"    # optimize for size over speed
@@ -263,13 +270,33 @@ text
 
 ❌ NEVER optimize without profiling first (measure, don't guess)
 ❌ NEVER clone() in hot paths without checking if borrow works
-❌ NEVER use String where &str suffices
-❌ NEVER create Vec when SmallVec or ArrayVec fits
+❌ NEVER require owned String when a borrowed &str is sufficient
+❌ NEVER choose SmallVec or ArrayVec without a real small bound and a reason
 ❌ NEVER allocate inside a loop when buffer can be reused
-❌ NEVER use Mutex where AtomicU64 or DashMap works
+❌ NEVER replace a Mutex with an atomic or concurrent map unless its semantics fit
 ❌ NEVER hold locks across .await points
 ❌ NEVER use OFFSET pagination for large tables
 ❌ NEVER skip connection pooling (pool in AppState, not per-request)
-❌ NEVER ignore cache hit rate metrics (< 90% = something wrong)
+❌ NEVER ignore cache hit rate; compare it with the target for this workload
 ❌ NEVER use debug build for benchmarks (release only)
 ❌ NEVER block tokio runtime with CPU-heavy work (use spawn_blocking)
+
+## Additional rules for measured hot paths
+
+- Choose an algorithm and data structure for the expected input size first. Avoid repeated scans when an indexed lookup or one-pass algorithm fits.
+- Prefer contiguous `Vec<T>` data for sequential access. Consider struct-of-arrays or boxing a rare large enum variant only when profiling identifies a cache or layout cost.
+- Reuse buffers and pre-size collections when capacity is known or estimable. Do not allocate or collect an intermediate `Vec` inside a hot loop without evidence it is acceptable.
+- Use borrowed inputs (`&str`, `&[T]`) where ownership is not required. Do not clone just to silence borrow-checker errors; reconsider the ownership boundary.
+- Keep the default `HashMap` hasher for attacker-controlled keys. Consider a faster hasher only for trusted keys and after measuring it.
+- Batch I/O and use buffered readers/writers where repeated small system calls show up in profiles.
+- Use `rayon` or other parallelism only when the workload is CPU-bound and the cost of sharing/scheduling is lower than the work saved.
+- Do not reach for `unsafe` or SIMD first. Require a benchmark showing the safe implementation is the bottleneck, keep a safe fallback, and document every unsafe invariant with `// SAFETY:`.
+- For CPU-heavy work in async services, use `spawn_blocking` or a dedicated CPU pool. Do not hold locks across `.await` or I/O.
+
+## Benchmark and lint checklist
+
+- Benchmark in release mode with representative data and `black_box`; keep a baseline for comparison.
+- Configure `[profile.bench] debug = 1` when profiler symbols are needed.
+- Run `cargo clippy --all-targets -- -W clippy::perf -W clippy::redundant_clone -W clippy::needless_pass_by_value`; fix findings or explain a justified allow.
+- Use `RUSTFLAGS="-C target-cpu=native"` only for binaries that run on matching build hardware; do not ship that setting to heterogeneous hosts.
+- Try allocator changes, PGO, or BOLT only after code-level bottlenecks are addressed and benchmark each change.
