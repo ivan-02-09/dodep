@@ -6,10 +6,17 @@ use uuid::Uuid;
 
 use crate::domain::{Wallet, WalletError, WalletType};
 
-/// Columns selected wherever a `wallets` row is loaded.
-const WALLET_COLUMNS: &str = "id, user_id, wallet_type, currency, balance_available, \
-                             balance_locked, balance_bonus, version, is_active, created_at, \
-                             updated_at";
+/// Pre-built static SQL — avoids a `format!()` heap allocation on every call.
+const SQL_GET_BY_USER_AND_TYPE: &str =
+    "SELECT id, user_id, wallet_type, currency, balance_available, \
+     balance_locked, balance_bonus, version, is_active, created_at, updated_at \
+     FROM wallets WHERE user_id = $1 AND wallet_type = $2 AND is_active = true";
+
+const SQL_GET_BY_USER_AND_TYPE_FOR_UPDATE: &str =
+    "SELECT id, user_id, wallet_type, currency, balance_available, \
+     balance_locked, balance_bonus, version, is_active, created_at, updated_at \
+     FROM wallets WHERE user_id = $1 AND wallet_type = $2 AND is_active = true \
+     FOR UPDATE";
 
 /// Wallet repository
 pub struct WalletRepository {
@@ -27,15 +34,7 @@ impl WalletRepository {
         user_id: Uuid,
         wallet_type: WalletType,
     ) -> Result<Option<Wallet>, WalletError> {
-        let sql = format!(
-            r#"
-            SELECT {WALLET_COLUMNS}
-            FROM wallets
-            WHERE user_id = $1 AND wallet_type = $2 AND is_active = true
-            "#
-        );
-
-        let wallet = sqlx::query_as::<_, Wallet>(&sql)
+        let wallet = sqlx::query_as::<_, Wallet>(SQL_GET_BY_USER_AND_TYPE)
             .bind(user_id)
             .bind(wallet_type)
             .fetch_optional(&self.pool)
@@ -51,16 +50,7 @@ impl WalletRepository {
         wallet_type: WalletType,
         tx: &mut Transaction<'_, Postgres>,
     ) -> Result<Option<Wallet>, WalletError> {
-        let sql = format!(
-            r#"
-            SELECT {WALLET_COLUMNS}
-            FROM wallets
-            WHERE user_id = $1 AND wallet_type = $2 AND is_active = true
-            FOR UPDATE
-            "#
-        );
-
-        let wallet = sqlx::query_as::<_, Wallet>(&sql)
+        let wallet = sqlx::query_as::<_, Wallet>(SQL_GET_BY_USER_AND_TYPE_FOR_UPDATE)
             .bind(user_id)
             .bind(wallet_type)
             .fetch_optional(&mut **tx)

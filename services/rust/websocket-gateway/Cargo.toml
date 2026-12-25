@@ -50,17 +50,33 @@ anyhow = "1.0"
 uuid = { version = "1.6", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 
+# JWT authentication (Ed25519, same library as betting-engine)
+jwt-simple.workspace = true
+base64.workspace = true
+
 # Rate limiting
 governor = "0.6"
 
 # Connection management
 dashmap = "5.5"
+bytes = "1.7"
+
+# Windows: rdkafka-sys cannot execute the bundled Unix `configure` script
+# ("not a valid Win32 application"), so build librdkafka from source with
+# CMake + MSVC instead. Linux/CI keep the default build path.
+[target.'cfg(windows)'.dependencies]
+rdkafka = { version = "0.36", features = ["tokio", "cmake-build"] }
 
 [dev-dependencies]
 tokio-test = "0.4"
 # Real WebSocket client for the handshake/ping-pong integration tests.
 tokio-tungstenite = "0.21"
 futures = "0.3"
+criterion = { version = "0.5", features = ["html_reports", "async_tokio"] }
+
+[[bench]]
+name = "websocket_gateway"
+harness = false
 
 [build-dependencies]
 tonic-build = "0.10"

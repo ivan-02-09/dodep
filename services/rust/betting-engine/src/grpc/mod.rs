@@ -285,8 +285,8 @@ impl BettingEngineSvc for BettingEngineService {
             idempotency_key: uuid::Uuid::parse_str(&req.client_request_id)
                 .unwrap_or_else(|_| uuid::Uuid::new_v4()),
             accept_odds_changes: AcceptOddsChanges::default(),
-            ip_address: (!req.ip_address.is_empty()).then(|| req.ip_address.clone()),
-            device_fingerprint: (!req.device_id.is_empty()).then(|| req.device_id.clone()),
+            ip_address: (!req.ip_address.is_empty()).then(|| req.ip_address),
+            device_fingerprint: (!req.device_id.is_empty()).then(|| req.device_id),
         };
 
         match self.bet_service.place_bet(UserId(user_id), place_req).await {

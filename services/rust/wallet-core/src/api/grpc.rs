@@ -30,11 +30,12 @@ pub struct WalletGrpcService {
 
 impl WalletGrpcService {
     pub fn new(state: Arc<AppState>) -> Self {
-        let wallet_repo = Arc::new(WalletRepository::new(state.db_pool.clone()));
-        let transaction_repo = Arc::new(TransactionRepository::new(state.db_pool.clone()));
-        let ledger_repo = Arc::new(LedgerRepository::new(state.db_pool.clone()));
-        let lock_repo = Arc::new(LockRepository::new(state.db_pool.clone()));
-        let outbox_repo = Arc::new(OutboxRepository::new(state.db_pool.clone()));
+        let db = state.db_pool.clone();
+        let wallet_repo = Arc::new(WalletRepository::new(db.clone()));
+        let transaction_repo = Arc::new(TransactionRepository::new(db.clone()));
+        let ledger_repo = Arc::new(LedgerRepository::new(db.clone()));
+        let lock_repo = Arc::new(LockRepository::new(db.clone()));
+        let outbox_repo = Arc::new(OutboxRepository::new(db));
         let idempotency = Arc::new(IdempotencyService::new(
             state.redis_client.clone(),
             3600, // 1 hour TTL
@@ -162,8 +163,8 @@ impl WalletCoreService for WalletGrpcService {
                 amount,
                 currency: "USD".to_string(),
                 reference_id,
-                reference_type: req.reference_type.clone(),
-                idempotency_key: req.idempotency_key.clone(),
+                reference_type: req.reference_type,
+                idempotency_key: req.idempotency_key,
             })
             .await
         {
@@ -207,8 +208,8 @@ impl WalletCoreService for WalletGrpcService {
                 amount,
                 currency: "USD".to_string(),
                 reference_id,
-                reference_type: req.reference_type.clone(),
-                idempotency_key: req.idempotency_key.clone(),
+                reference_type: req.reference_type,
+                idempotency_key: req.idempotency_key,
             })
             .await
         {
@@ -327,7 +328,7 @@ impl WalletCoreService for WalletGrpcService {
                 currency: "USD".to_string(),
                 reference_id,
                 idempotency_key: (!req.idempotency_key.is_empty())
-                    .then(|| req.idempotency_key.clone()),
+                    .then(|| req.idempotency_key),
             })
             .await
         {
@@ -352,29 +353,36 @@ impl WalletCoreService for WalletGrpcService {
         let user_id =
             parse_uuid(&req.user_id).map_err(|_| Status::invalid_argument("Invalid user_id"))?;
 
-        let (limit, offset) = match req.pagination {
+        let (limit, cursor) = match req.pagination {
             Some(p) => {
                 let l = p.page_size.clamp(1, 100) as i64;
-                let o = p.cursor.parse::<i64>().unwrap_or(0).max(0);
-                (l, o)
+                // cursor is now a UUID (transaction id), not a numeric offset.
+                // An empty or unparseable cursor means "start from the beginning".
+                let c = Uuid::parse_str(&p.cursor).ok();
+                (l, c)
             }
-            None => (20, 0),
+            None => (20, None),
         };
 
         let transactions = self
             .wallet_service
-            .get_transactions(user_id, limit, offset)
+            .get_transactions(user_id, limit, cursor)
             .await
+            .unwrap_or_default();
+
+        let next_cursor = transactions
+            .last()
+            .map(|t| t.id.to_string())
             .unwrap_or_default();
 
         let response = GetTransactionsResponse {
             transactions: transactions.iter().map(transaction_to_proto).collect(),
             pagination: Some(common_proto::PageResponse {
-                next_cursor: (offset + limit).to_string(),
-                prev_cursor: offset.to_string(),
+                next_cursor,
+                prev_cursor: String::new(),
                 has_more: transactions.len() as i64 == limit,
                 total_count: Some(0),
-                current_page: Some((offset / limit + 1) as i32),
+                current_page: Some(1),
                 total_pages: Some(1),
             }),
         };

@@ -36,12 +36,9 @@ impl EventPublisherTrait for EventPublisher {
             return Ok(());
         }
         
-        // Serialize event
-        let event_json = serde_json::to_string(&event)?;
-        
-        // In production, publish to Redpanda:
-        // self.producer.send(Self::WALLET_EVENTS_TOPIC, event_json).await?;
-        
+        // TODO: serialize and publish to Redpanda when producer is wired.
+        // let payload = serde_json::to_vec(&event)?;
+        // self.producer.send(Self::WALLET_EVENTS_TOPIC, &payload).await?;
         info!(
             topic = Self::WALLET_EVENTS_TOPIC,
             event_type = match &event {
@@ -61,12 +58,9 @@ impl EventPublisherTrait for EventPublisher {
             return Ok(());
         }
         
-        // Serialize event
-        let event_json = serde_json::to_string(&event)?;
-        
-        // In production, publish to Redpanda:
-        // self.producer.send(Self::TRANSACTION_EVENTS_TOPIC, event_json).await?;
-        
+        // TODO: serialize and publish to Redpanda when producer is wired.
+        // let payload = serde_json::to_vec(&event)?;
+        // self.producer.send(Self::TRANSACTION_EVENTS_TOPIC, &payload).await?;
         info!(
             topic = Self::TRANSACTION_EVENTS_TOPIC,
             event_type = match &event {

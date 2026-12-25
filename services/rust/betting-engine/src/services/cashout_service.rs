@@ -9,12 +9,22 @@ use crate::repositories::bet_repo::BetRepository;
 
 const CASHOUT_MARGIN: &str = "0.05"; // 5% house margin on cashout
 
+static CASHOUT_MARGIN_DECIMAL: std::sync::LazyLock<rust_decimal::Decimal> =
+    std::sync::LazyLock::new(|| rust_decimal::Decimal::try_from(CASHOUT_MARGIN).unwrap());
+
+static CURRENT_ODDS_RATIO: std::sync::LazyLock<rust_decimal::Decimal> =
+    std::sync::LazyLock::new(|| rust_decimal::Decimal::try_from("0.80").unwrap());
+
+/// Cashout response — Decimal fields serialised directly as strings via serde,
+/// so no `.to_string()` allocation happens at construction time.
 #[derive(Debug, Serialize)]
 pub struct CashoutResponse {
     pub bet_id: i64,
-    pub cashout_value: String,
-    pub original_stake: String,
-    pub status: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub cashout_value: Decimal,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub original_stake: Decimal,
+    pub status: &'static str,
 }
 
 #[derive(Clone)]
@@ -46,11 +56,11 @@ impl CashoutService {
             return Err(AppError::CashoutUnavailable);
         }
 
-        let margin = Decimal::try_from(CASHOUT_MARGIN).unwrap();
+        let margin = *CASHOUT_MARGIN_DECIMAL;
 
         // In production, current_odds would come from odds feed service
         // For now, use a simplified calculation: assume odds dropped by 20%
-        let current_odds = bet.combined_odds * Decimal::try_from("0.80").unwrap();
+        let current_odds = bet.combined_odds * *CURRENT_ODDS_RATIO;
 
         let cashout_value =
             calculate_cashout_value(current_odds, bet.combined_odds, bet.stake, margin);
@@ -94,9 +104,9 @@ impl CashoutService {
 
         Ok(CashoutResponse {
             bet_id: bet_id.0,
-            cashout_value: cashout_value.to_string(),
-            original_stake: bet.stake.to_string(),
-            status: "cashout".into(),
+            cashout_value,
+            original_stake: bet.stake,
+            status: "cashout",
         })
     }
 }

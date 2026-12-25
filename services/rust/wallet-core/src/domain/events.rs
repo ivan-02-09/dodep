@@ -288,3 +288,36 @@ pub struct TransactionFailure {
     pub error_code: String,
     pub error_message: String,
 }
+
+// ── Outbox event payloads ─────────────────────────────────────────────────────
+//
+// Using typed structs with `#[derive(Serialize)]` avoids building an
+// intermediate `serde_json::Value` on every transaction — the serialiser
+// writes directly to the output Vec<u8>.
+
+/// Payload written to the outbox when a wallet is credited.
+#[derive(Debug, Serialize)]
+pub struct WalletCreditedPayload<'a> {
+    pub event: &'static str,
+    pub transaction_id: Uuid,
+    pub user_id: Uuid,
+    pub wallet_type: &'a str,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    pub currency: &'a str,
+    pub reference_id: Uuid,
+    pub reference_type: &'a str,
+}
+
+/// Payload written to the outbox when a wallet is debited.
+#[derive(Debug, Serialize)]
+pub struct WalletDebitedPayload<'a> {
+    pub event: &'static str,
+    pub transaction_id: Uuid,
+    pub user_id: Uuid,
+    pub wallet_type: &'a str,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
+    pub currency: &'a str,
+    pub reference_id: Uuid,
+}

@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 /// Topics a client can subscribe to
-#[derive(Debug, Clone, Hash, Eq, PartialEq)]
+///
+/// All variants carry a plain `i64`, so `Copy` is cheap and callers
+/// never need `topic.clone()` when passing by value.
+#[derive(Debug, Clone, Copy, Hash, Eq, PartialEq)]
 pub enum Topic {
     EventOdds(i64),
     EventStats(i64),

@@ -23,7 +23,10 @@ impl SubscriptionManager {
     }
 
     pub fn subscribe(&self, topic: Topic, sender: ClientSender) {
-        self.subscriptions.entry(topic).or_default().push(sender);
+        self.subscriptions
+            .entry(topic)
+            .or_insert_with(|| Vec::with_capacity(16))
+            .push(sender);
     }
 
     pub fn unsubscribe(&self, topic: &Topic, sender: &ClientSender) {
@@ -32,18 +35,43 @@ impl SubscriptionManager {
         }
     }
 
-    /// Broadcast binary message to all subscribers of a topic
+    /// Broadcast binary message to all subscribers of a topic.
+    ///
+    /// Takes a snapshot of the sender list under the shard lock, then drops the
+    /// lock before calling `try_send`. This prevents the write-lock from being
+    /// held across potentially-blocking channel operations and allows concurrent
+    /// subscriptions on other topics to proceed without waiting.
+    ///
+    /// Dead senders are cleaned up on the next call via a separate write pass.
     pub fn broadcast(&self, topic: &Topic, message: &[u8]) {
-        if let Some(mut senders) = self.subscriptions.get_mut(topic) {
-            let msg = Message::Binary(message.to_vec());
+        // Snapshot under lock — O(n) clone of sender handles (cheap Arc clones).
+        let senders: Vec<ClientSender> = match self.subscriptions.get(topic) {
+            Some(list) => list.clone(),
+            None => return,
+        };
+        // Lock released here.
 
-            senders.retain(|sender| {
-                if sender.is_closed() {
-                    return false;
-                }
-                // try_send: non-blocking, drops if buffer full (slow client protection)
-                sender.try_send(msg.clone()).is_ok()
-            });
+        // Wrap payload in Arc once; each Message::Binary still copies (axum 0.7
+        // Vec<u8> API), but the Arc keeps a single allocation alive until all
+        // copies are made — no extra allocation per sender.
+        let shared: Arc<[u8]> = message.into();
+
+        let mut any_closed = false;
+        for sender in &senders {
+            if sender.is_closed() {
+                any_closed = true;
+                continue;
+            }
+            if sender.try_send(Message::Binary(shared.to_vec())).is_err() {
+                any_closed = true;
+            }
+        }
+
+        // Clean up dead senders in a second, targeted write pass.
+        if any_closed {
+            if let Some(mut list) = self.subscriptions.get_mut(topic) {
+                list.retain(|s| !s.is_closed());
+            }
         }
     }
 

@@ -19,16 +19,38 @@ struct AppStateInner {
     cashout_service: CashoutService,
     settlement_service: SettlementService,
     event_producer: Option<EventProducer>,
+    /// Ed25519 public key decoded once at startup, reused on every request.
+    /// `None` when `auth_ed25519_public_key` is blank (auth not configured).
+    auth_public_key: Option<Arc<jwt_simple::algorithms::Ed25519PublicKey>>,
 }
 
 impl AppState {
     pub fn new(config: AppConfig, db_pool: sqlx::PgPool) -> Self {
+        use base64::Engine as _;
+
         let bet_repo = BetRepository::new(db_pool.clone());
         let bet_service = BetService::new(bet_repo.clone());
         let cashout_service = CashoutService::new(bet_repo.clone());
         let settlement_service = SettlementService::new(bet_repo);
 
         let event_producer = EventProducer::new(&config.redpanda_brokers).ok();
+
+        // Decode the public key once; every auth middleware clone shares the Arc.
+        let auth_public_key = {
+            let b64 = config.auth_ed25519_public_key.trim();
+            if b64.is_empty() {
+                None
+            } else {
+                base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .ok()
+                    .and_then(|raw| {
+                        jwt_simple::algorithms::Ed25519PublicKey::from_bytes(&raw)
+                            .ok()
+                            .map(Arc::new)
+                    })
+            }
+        };
 
         Self {
             inner: Arc::new(AppStateInner {
@@ -38,6 +60,7 @@ impl AppState {
                 cashout_service,
                 settlement_service,
                 event_producer,
+                auth_public_key,
             }),
         }
     }
@@ -64,6 +87,13 @@ impl AppState {
 
     pub fn event_producer(&self) -> Option<&EventProducer> {
         self.inner.event_producer.as_ref()
+    }
+
+    /// Pre-parsed Ed25519 public key, or `None` if auth is not configured.
+    pub fn auth_public_key(
+        &self,
+    ) -> Option<Arc<jwt_simple::algorithms::Ed25519PublicKey>> {
+        self.inner.auth_public_key.clone()
     }
 
     /// The shared `BetRepository`, so additional transports can build their own

@@ -20,6 +20,11 @@ pub struct AppConfig {
 
     #[serde(default = "default_max_subscriptions")]
     pub max_subscriptions_per_connection: usize,
+
+    /// Base64-encoded Ed25519 public key — same value as `APP__AUTH_ED25519_PUBLIC_KEY`
+    /// used in betting-engine. Empty string disables JWT auth (dev only).
+    #[serde(default)]
+    pub auth_ed25519_public_key: String,
 }
 
 impl AppConfig {

@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use rdkafka::consumer::{Consumer, StreamConsumer};
@@ -10,7 +11,8 @@ use crate::domain::channel::{kafka_to_topic, Topic, KAFKA_TOPICS};
 #[derive(Debug, Clone)]
 pub struct KafkaMessage {
     pub topic: Topic,
-    pub payload: Vec<u8>,
+    // Arc<[u8]>: broadcast clones are O(1) ref-count bumps, not memcpy.
+    pub payload: Arc<[u8]>,
 }
 
 /// Kafka consumer that polls Redpanda and broadcasts to SubscriptionManager
@@ -55,7 +57,7 @@ impl KafkaBroadcaster {
                         if let Some(payload) = message.payload() {
                             let msg = KafkaMessage {
                                 topic,
-                                payload: payload.to_vec(),
+                                payload: std::sync::Arc::from(payload),
                             };
                             // Ignore send errors (no active receivers)
                             let _ = sender.send(msg);

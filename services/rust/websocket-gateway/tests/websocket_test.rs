@@ -36,6 +36,8 @@ fn test_config() -> AppConfig {
         max_connections: 2,
         channel_buffer_size: 8,
         max_subscriptions_per_connection: 3,
+        // Empty string = no JWT key configured; tests use the "user_{id}" fallback.
+        auth_ed25519_public_key: String::new(),
     }
 }
 

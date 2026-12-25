@@ -8,9 +8,13 @@ use crate::domain::odds::{calculate_combined_odds, calculate_potential_win};
 use crate::errors::AppError;
 use crate::repositories::bet_repo::{BetRepository, CreateBetParams, CreateSelectionParams};
 
-const MIN_STAKE: &str = "0.10";
-const MAX_STAKE: &str = "10000.00";
-const MAX_PAYOUT: &str = "100000.00";
+// Parse once at startup, not on every call to validate_stake.
+static MIN_STAKE: std::sync::LazyLock<rust_decimal::Decimal> =
+    std::sync::LazyLock::new(|| Decimal::try_from("0.10").unwrap());
+static MAX_STAKE: std::sync::LazyLock<rust_decimal::Decimal> =
+    std::sync::LazyLock::new(|| Decimal::try_from("10000.00").unwrap());
+static MAX_PAYOUT: std::sync::LazyLock<rust_decimal::Decimal> =
+    std::sync::LazyLock::new(|| Decimal::try_from("100000.00").unwrap());
 
 #[derive(Clone)]
 pub struct BetService {
@@ -119,9 +123,9 @@ impl BetService {
     }
 
     fn validate_stake(&self, stake: Decimal, potential_win: Decimal) -> Result<(), AppError> {
-        let min = Decimal::try_from(MIN_STAKE).unwrap();
-        let max = Decimal::try_from(MAX_STAKE).unwrap();
-        let max_payout = Decimal::try_from(MAX_PAYOUT).unwrap();
+        let min = *MIN_STAKE;
+        let max = *MAX_STAKE;
+        let max_payout = *MAX_PAYOUT;
 
         if stake < min {
             return Err(AppError::BetStakeTooLow { min, actual: stake });

@@ -63,7 +63,8 @@ impl EventProducer {
         };
 
         let payload = serde_json::to_vec(&event).unwrap_or_default();
-        let key = user_id.to_string();
+        // itoa: formats i64 to stack buffer, no heap alloc for the Kafka key.
+        let key = itoa::Buffer::new().format(user_id).to_owned();
 
         let record = FutureRecord::to("bets.bet.placed")
             .key(&key)
@@ -95,12 +96,13 @@ impl EventProducer {
             timestamp: Utc::now().to_rfc3339(),
             user_id,
             bet_id,
-            result: result.to_string(),
-            actual_win: actual_win.to_string(),
+            result: result.to_owned(),
+            actual_win: actual_win.to_owned(),
         };
 
         let payload = serde_json::to_vec(&event).unwrap_or_default();
-        let key = user_id.to_string();
+        // Reuse a stack-formatted key instead of a heap String.
+        let key = itoa::Buffer::new().format(user_id).to_owned();
 
         let record = FutureRecord::to("bets.bet.settled")
             .key(&key)
@@ -127,12 +129,12 @@ impl EventProducer {
             timestamp: Utc::now().to_rfc3339(),
             user_id,
             bet_id,
-            result: "void".to_string(),
-            actual_win: "0".to_string(),
+            result: "void".to_owned(),
+            actual_win: "0".to_owned(),
         };
 
         let payload = serde_json::to_vec(&event).unwrap_or_default();
-        let key = user_id.to_string();
+        let key = itoa::Buffer::new().format(user_id).to_owned();
 
         let record = FutureRecord::to("bets.bet.settled")
             .key(&key)

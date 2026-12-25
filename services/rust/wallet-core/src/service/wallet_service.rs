@@ -259,11 +259,11 @@ impl WalletService {
         .await?;
 
         // Create ledger entries (DOUBLE-ENTRY BOOKKEEPING)
-        // Credit: user wallet (money enters)
+        // Credit: user wallet (money enters) — reuse wallet.ledger_account_id()
         let credit_entry = LedgerEntry::credit_with_ref(LedgerEntryWithRef {
             transaction_id: transaction.id,
             account_type: AccountType::UserWallet,
-            account_id: format!("user_wallet:{}:{:?}:{}", user_id, wallet_type, currency),
+            account_id: wallet.ledger_account_id(),
             amount,
             currency: currency.to_string(),
             balance_after: Some(new_available),
@@ -298,16 +298,17 @@ impl WalletService {
             .await?;
 
         // Write event to outbox (TRANSACTIONAL OUTBOX PATTERN)
-        let event_payload = serde_json::to_vec(&serde_json::json!({
-            "event": "wallet_credited",
-            "transaction_id": transaction.id.to_string(),
-            "user_id": user_id.to_string(),
-            "wallet_type": wallet_type.as_str(),
-            "amount": amount.to_string(),
-            "currency": currency,
-            "reference_id": reference_id.to_string(),
-            "reference_type": reference_type,
-        }))
+        // Typed struct avoids intermediate serde_json::Value allocation.
+        let event_payload = serde_json::to_vec(&WalletCreditedPayload {
+            event: "wallet_credited",
+            transaction_id: transaction.id,
+            user_id,
+            wallet_type: wallet_type.as_str(),
+            amount,
+            currency,
+            reference_id,
+            reference_type,
+        })
         .map_err(|e| WalletError::DatabaseError(e.to_string()))?;
 
         let outbox_event = OutboxEvent::new(
@@ -430,11 +431,11 @@ impl WalletService {
         .await?;
 
         // Create ledger entries
-        // Debit: user wallet (money leaves)
+        // Debit: user wallet (money leaves) — reuse wallet.ledger_account_id()
         let debit_entry = LedgerEntry::debit_with_ref(LedgerEntryWithRef {
             transaction_id: transaction.id,
             account_type: AccountType::UserWallet,
-            account_id: format!("user_wallet:{}:{:?}:{}", user_id, wallet_type, currency),
+            account_id: wallet.ledger_account_id(),
             amount,
             currency: currency.to_string(),
             balance_after: Some(new_available),
@@ -467,15 +468,16 @@ impl WalletService {
             .await?;
 
         // Write event to outbox
-        let event_payload = serde_json::to_vec(&serde_json::json!({
-            "event": "wallet_debited",
-            "transaction_id": transaction.id.to_string(),
-            "user_id": user_id.to_string(),
-            "wallet_type": wallet_type.as_str(),
-            "amount": amount.to_string(),
-            "currency": currency,
-            "reference_id": reference_id.to_string(),
-        }))
+        // Typed struct avoids intermediate serde_json::Value allocation.
+        let event_payload = serde_json::to_vec(&WalletDebitedPayload {
+            event: "wallet_debited",
+            transaction_id: transaction.id,
+            user_id,
+            wallet_type: wallet_type.as_str(),
+            amount,
+            currency,
+            reference_id,
+        })
         .map_err(|e| WalletError::DatabaseError(e.to_string()))?;
 
         let outbox_event = OutboxEvent::new(
@@ -723,16 +725,38 @@ impl WalletService {
         &self,
         user_id: Uuid,
         limit: i64,
-        offset: i64,
+        cursor: Option<Uuid>,
     ) -> Result<Vec<Transaction>, WalletError> {
-        let transactions = sqlx::query_as::<_, Transaction>(
-            r#"SELECT id, user_id, wallet_id, wallet_type, transaction_type, amount, currency, status, reference_id, reference_type, idempotency_key, description, metadata, created_at, updated_at, completed_at FROM transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"#,
-        )
-        .bind(user_id)
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&self.wallet_repo.pool)
-        .await?;
+        // Cursor pagination: avoids full table scan that OFFSET causes
+        // on large transaction tables (10M+ rows).
+        let transactions = if let Some(cursor_id) = cursor {
+            sqlx::query_as::<_, Transaction>(
+                r#"SELECT id, user_id, wallet_id, wallet_type, transaction_type, amount, currency,
+                   status, reference_id, reference_type, idempotency_key, description, metadata,
+                   created_at, updated_at, completed_at
+                   FROM transactions
+                   WHERE user_id = $1 AND id < $2
+                   ORDER BY id DESC LIMIT $3"#,
+            )
+            .bind(user_id)
+            .bind(cursor_id)
+            .bind(limit)
+            .fetch_all(&self.wallet_repo.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, Transaction>(
+                r#"SELECT id, user_id, wallet_id, wallet_type, transaction_type, amount, currency,
+                   status, reference_id, reference_type, idempotency_key, description, metadata,
+                   created_at, updated_at, completed_at
+                   FROM transactions
+                   WHERE user_id = $1
+                   ORDER BY id DESC LIMIT $2"#,
+            )
+            .bind(user_id)
+            .bind(limit)
+            .fetch_all(&self.wallet_repo.pool)
+            .await?
+        };
         Ok(transactions)
     }
 

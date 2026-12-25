@@ -254,13 +254,38 @@ pub struct SelectionResponse {
     pub result: Option<String>,
 }
 
+impl BetType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BetType::Single => "single",
+            BetType::Accumulator => "accumulator",
+            BetType::System => "system",
+            BetType::Chain => "chain",
+        }
+    }
+}
+
+impl BetStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BetStatus::Pending => "pending",
+            BetStatus::Active => "active",
+            BetStatus::Won => "won",
+            BetStatus::Lost => "lost",
+            BetStatus::Void => "void",
+            BetStatus::Cashout => "cashout",
+            BetStatus::Rejected => "rejected",
+        }
+    }
+}
+
 impl From<Bet> for BetResponse {
     fn from(bet: Bet) -> Self {
         Self {
             bet_id: bet.id.0,
             user_id: bet.user_id.0,
-            bet_type: format!("{:?}", bet.bet_type).to_lowercase(),
-            status: format!("{:?}", bet.status).to_lowercase(),
+            bet_type: bet.bet_type.as_str().to_owned(),
+            status: bet.status.as_str().to_owned(),
             stake: bet.stake.to_string(),
             odds: bet.combined_odds.to_string(),
             potential_win: bet.potential_win.to_string(),
