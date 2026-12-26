@@ -92,7 +92,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [auth, user, payment, bonus, casino, notification, kyc]
+        # admin-bff, affiliate and rg were missing from the matrix, so their Go
+        # code was never compiled or tested by CI.
+        service: [auth, user, payment, bonus, casino, notification, kyc, admin-bff, affiliate, rg]
     defaults:
       run:
         working-directory: services/go/${{ matrix.service }}

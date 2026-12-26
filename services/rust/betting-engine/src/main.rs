@@ -14,7 +14,12 @@ use tracing::info;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Honour RUST_LOG: compose sets it on every service, but a plain `fmt()`
+    // builder ignores it entirely, so the documented switch did nothing.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt()
+        .with_env_filter(filter)
         .with_target(false)
         .with_level(true)
         .json()

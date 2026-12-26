@@ -145,6 +145,12 @@ func (r *paymentRepo) UpdateActualAmount(ctx context.Context, id int64, actualAm
 
 // ListByUserID lists payments for a user with pagination
 func (r *paymentRepo) ListByUserID(ctx context.Context, userID int64, filter ListFilter) (*ListResult[domain.Payment], error) {
+	return r.listPayments(r.db.WithContext(ctx).Where("user_id = ?", userID), filter)
+}
+
+// listPayments applies status/cursor filters to an already-scoped query. The
+// caller adds the ownership predicate (or deliberately does not, for ListAll).
+func (r *paymentRepo) listPayments(base *gorm.DB, filter ListFilter) (*ListResult[domain.Payment], error) {
 	if filter.Limit <= 0 {
 		filter.Limit = 20
 	}
@@ -152,9 +158,7 @@ func (r *paymentRepo) ListByUserID(ctx context.Context, userID int64, filter Lis
 		filter.Limit = 100
 	}
 
-	query := r.db.WithContext(ctx).
-		Where("user_id = ?", userID).
-		Order("created_at DESC")
+	query := base.Order("created_at DESC")
 
 	// Apply status filter
 	if filter.Status != "" {
@@ -190,6 +194,12 @@ func (r *paymentRepo) ListByUserID(ctx context.Context, userID int64, filter Lis
 		NextCursor: nextCursor,
 		HasMore:    hasMore,
 	}, nil
+}
+
+// ListAll lists payments for every user with the same filtering and cursor
+// semantics as ListByUserID, minus the user predicate.
+func (r *paymentRepo) ListAll(ctx context.Context, filter ListFilter) (*ListResult[domain.Payment], error) {
+	return r.listPayments(r.db.WithContext(ctx), filter)
 }
 
 // CountByUserIDStatus counts payments by user and status

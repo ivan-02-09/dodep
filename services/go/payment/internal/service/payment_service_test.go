@@ -25,6 +25,7 @@ type MockPaymentRepository struct {
 	UpdateStatusFunc        func(ctx context.Context, id int64, fromStatus, toStatus domain.PaymentStatus) error
 	UpdateActualAmountFunc  func(ctx context.Context, id int64, actualAmount decimal.Decimal) error
 	ListByUserIDFunc        func(ctx context.Context, userID int64, filter repository.ListFilter) (*repository.ListResult[domain.Payment], error)
+	ListAllFunc             func(ctx context.Context, filter repository.ListFilter) (*repository.ListResult[domain.Payment], error)
 }
 
 func (m *MockPaymentRepository) Create(ctx context.Context, payment *domain.Payment) error {
@@ -79,6 +80,13 @@ func (m *MockPaymentRepository) UpdateActualAmount(ctx context.Context, id int64
 func (m *MockPaymentRepository) ListByUserID(ctx context.Context, userID int64, filter repository.ListFilter) (*repository.ListResult[domain.Payment], error) {
 	if m.ListByUserIDFunc != nil {
 		return m.ListByUserIDFunc(ctx, userID, filter)
+	}
+	return &repository.ListResult[domain.Payment]{}, nil
+}
+
+func (m *MockPaymentRepository) ListAll(ctx context.Context, filter repository.ListFilter) (*repository.ListResult[domain.Payment], error) {
+	if m.ListAllFunc != nil {
+		return m.ListAllFunc(ctx, filter)
 	}
 	return &repository.ListResult[domain.Payment]{}, nil
 }

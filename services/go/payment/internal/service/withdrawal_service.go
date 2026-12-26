@@ -227,7 +227,8 @@ func (s *WithdrawalService) GetWithdrawalByWithdrawalID(ctx context.Context, wit
 	return s.withdrawalRepo.GetByWithdrawalID(ctx, withdrawalID)
 }
 
-// ListWithdrawals lists withdrawals for a user
+// ListWithdrawals lists withdrawals for a user. UserID == 0 means the whole
+// platform (back office), matching ListPayments.
 func (s *WithdrawalService) ListWithdrawals(ctx context.Context, req ListPaymentsRequest) (*repository.ListResult[domain.Withdrawal], error) {
 	filter := repository.ListFilter{
 		Limit:  req.Limit,
@@ -235,6 +236,9 @@ func (s *WithdrawalService) ListWithdrawals(ctx context.Context, req ListPayment
 		Status: req.Status,
 	}
 
+	if req.UserID == 0 {
+		return s.withdrawalRepo.ListAll(ctx, filter)
+	}
 	return s.withdrawalRepo.ListByUserID(ctx, req.UserID, filter)
 }
 

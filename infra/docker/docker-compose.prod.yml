@@ -542,8 +542,9 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       # The Go binaries read REDIS_ADDR/REDIS_PASSWORD (REDIS_URL was passed
       # and never parsed, so every service fell back to localhost).
-      # casino is the one Go service that composes REDIS_HOST + ":" +
-      # REDIS_PORT itself; REDIS_ADDR is ignored here.
+      # casino accepts REDIS_ADDR (like every other Go service) and falls back
+      # to REDIS_HOST/REDIS_PORT; both are set so either contract works.
+      REDIS_ADDR: ${REDIS_HOST:-dragonfly}:${REDIS_PORT:-6379}
       REDIS_HOST: ${REDIS_HOST:-dragonfly}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
@@ -781,6 +782,77 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8091/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Responsible-gambling service. It existed as a Go module and in the CI
+  # matrix but was never part of the deployment, so limits/exclusions could not
+  # be set for a real player. Reached through nginx at /api/v1/rg/.
+  rg:
+    <<: *go-service-defaults
+    container_name: opus-rg
+    image: opus-casino/rg:${IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.go
+      args:
+        SERVICE_PATH: services/go/rg
+        VERSION: ${IMAGE_TAG:-dev}
+    environment:
+      PORT: 8092
+      GRPC_PORT: 50062
+      DATABASE_URL: ${DATABASE_URL}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      # Operator endpoints (manual exclusion, revoke review) require this token;
+      # empty would leave them open to anyone who can reach the service.
+      RG_ADMIN_TOKEN: ${RG_ADMIN_TOKEN}
+      RG_COOLING_HOURS: ${RG_COOLING_HOURS:-24}
+      RG_REVOKE_COOLING_HOURS: ${RG_REVOKE_COOLING_HOURS:-24}
+      APP_ENV: ${APP_ENV:-production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8092/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Affiliate service: partner cabinet, click tracking and admin payouts
+  # (nginx proxies /api/v1/affiliate/ and /r/). The module was in neither the
+  # deployment nor CI, so the affiliate SPA pages had no backend at all.
+  affiliate:
+    <<: *go-service-defaults
+    container_name: opus-affiliate
+    image: opus-casino/affiliate:${IMAGE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.go
+      args:
+        SERVICE_PATH: services/go/affiliate
+        VERSION: ${IMAGE_TAG:-dev}
+    environment:
+      PORT: 8090
+      GRPC_PORT: 50061
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_ADDR: ${REDIS_HOST:-dragonfly}:${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      APP_ENV: ${APP_ENV:-production}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      OUTBOX_POLL_INTERVAL: ${OUTBOX_POLL_INTERVAL:-2s}
+      OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-100}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dragonfly:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8090/health"]
       interval: 15s
       timeout: 5s
       retries: 10

@@ -31,10 +31,12 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
+	paymentv1 "github.com/opus-casino/proto/gen/go/payment/v1"
+
 	"github.com/opus-casino/payment/internal/client"
 	"github.com/opus-casino/payment/internal/config"
 	"github.com/opus-casino/payment/internal/event"
-	// grpcserver "github.com/opus-casino/payment/internal/grpc"
+	grpcserver "github.com/opus-casino/payment/internal/grpc"
 	"github.com/opus-casino/payment/internal/handler"
 	"github.com/opus-casino/payment/internal/repository"
 	"github.com/opus-casino/payment/internal/service"
@@ -145,7 +147,7 @@ func run() error {
 
 	// 10. Start gRPC server
 	g.Go(func() error {
-		return startGRPCServer(ctx, cfg, services)
+		return startGRPCServer(ctx, cfg, services, zapLogger)
 	})
 
 	// 11. Start metrics server
@@ -160,7 +162,7 @@ func run() error {
 
 	log.Info().
 		Int("http_port", cfg.Server.Port).
-		Int("grpc_port", 50055).
+		Int("grpc_port", cfg.Server.GRPCPort).
 		Int("metrics_port", 9104).
 		Msg("Service started")
 
@@ -404,7 +406,7 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, handlers *handler.
 	return nil
 }
 
-func startGRPCServer(ctx context.Context, cfg *config.Config, services *Services) error {
+func startGRPCServer(ctx context.Context, cfg *config.Config, services *Services, logger *zap.Logger) error {
 	server := grpc.NewServer()
 
 	// Health check
@@ -412,10 +414,17 @@ func startGRPCServer(ctx context.Context, cfg *config.Config, services *Services
 	healthpb.RegisterHealthServer(server, healthServer)
 	healthServer.SetServingStatus("payment-service", healthpb.HealthCheckResponse_SERVING)
 
-	// TODO: Register payment gRPC service from proto
-	// paymentpb.RegisterPaymentServiceServer(server, grpcserver.NewPaymentGRPCServer(services.Payment))
+	// Register the payment.v1 service. Without this the gateway only exposed
+	// gRPC health, so admin-bff's finance pages (ListDeposits/GetDeposit,
+	// ListWithdrawals/GetWithdrawal) failed with Unimplemented even though the
+	// HTTP API worked.
+	paymentv1.RegisterPaymentServiceServer(server, grpcserver.NewPaymentServer(
+		services.Payment,
+		services.Withdrawal,
+		logger,
+	))
 
-	addr := fmt.Sprintf(":%d", 50055)
+	addr := fmt.Sprintf(":%d", cfg.Server.GRPCPort)
 	lis, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen grpc: %w", err)

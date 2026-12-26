@@ -1,0 +1,55 @@
+# gitleaks configuration for the Opus Casino monorepo.
+#
+# `.githooks/pre-commit` and the security-scan workflow both reference this
+# file; without it gitleaks aborts on every commit (or is silently skipped on
+# machines that do not have it installed), and the repository has no secret
+# scanning at all.
+#
+# Run manually:
+#   gitleaks detect --config .gitleaks.toml --redact -v
+#   gitleaks protect --staged --config .gitleaks.toml --redact
+#
+# Regexes use TOML literal strings (single quotes), so backslashes are not
+# escaped twice and should be written exactly as the regex needs them.
+
+title = "Opus Casino secret scan"
+
+[extend]
+# Keep the upstream rule set (cloud keys, private keys, JWTs, vendor tokens).
+useDefault = true
+
+[allowlist]
+description = "Repository-wide false positives"
+
+# Documentation and examples describe the variables, they do not carry values.
+paths = [
+  '''\.env(\.[a-z]+)?\.example$''',
+  '''^docs/''',
+  # Kubernetes/Helm templates render values at deploy time.
+  '''^infra/helm/.*/templates/.*\.ya?ml$''',
+  '''^infra/k8s/.*\.ya?ml$''',
+  # Generated protobuf/gRPC stubs embed descriptor bytes that trip entropy
+  # heuristics on every rebuild.
+  '''^libs/proto/gen/''',
+]
+
+regexes = [
+  # Explicit placeholders used throughout the repo.
+  '''__CHANGE_ME[a-z0-9_]*__''',
+  '''CHANGE_ME_IN_PRODUCTION[a-zA-Z0-9_]*''',
+  '''dev-secret-change-me''',
+  '''change-me-in-production''',
+  # Declarations rather than values: `JWTSecretKey string`, `password: string`.
+  '''(?i)(secret|password|token|key)\s*[:=]\s*(string|\[\]string|\[\]byte)''',
+]
+
+# Test fixtures carry synthetic credentials. Restricting this allowlist to test
+# paths keeps production code fully scanned.
+[[rules.allowlist]]
+description = "Synthetic test credentials"
+paths = [
+  '''_test\.go$''',
+  '''\.test\.(ts|tsx|js)$''',
+  '''^tools/testing/''',
+  '''^services/python/.*/tests/''',
+]

@@ -195,7 +195,11 @@ type ListPaymentsRequest struct {
 	Status string
 }
 
-// ListPayments lists payments for a user
+// ListPayments lists payments for a user.
+//
+// UserID == 0 means "no user scope": the back office reads the whole ledger and
+// the proto has no wildcard, so admin-bff sends an empty user id. Filtering by
+// user 0 returned an empty page instead of every deposit.
 func (s *PaymentService) ListPayments(ctx context.Context, req ListPaymentsRequest) (*repository.ListResult[domain.Payment], error) {
 	filter := repository.ListFilter{
 		Limit:  req.Limit,
@@ -203,6 +207,9 @@ func (s *PaymentService) ListPayments(ctx context.Context, req ListPaymentsReque
 		Status: req.Status,
 	}
 
+	if req.UserID == 0 {
+		return s.paymentRepo.ListAll(ctx, filter)
+	}
 	return s.paymentRepo.ListByUserID(ctx, req.UserID, filter)
 }
 

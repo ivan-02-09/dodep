@@ -48,6 +48,19 @@ type Config struct {
 	Amusnet   amusnet.Config
 }
 
+// redisAddr resolves the Redis/Dragonfly endpoint.
+//
+// Every other Go service reads REDIS_ADDR; casino composed REDIS_HOST+":"+PORT
+// itself, so one deployment contract behaved differently from the rest and an
+// operator setting only REDIS_ADDR silently got localhost. REDIS_ADDR now wins,
+// with the host/port pair kept as the fallback.
+func redisAddr() string {
+	if addr := strings.TrimSpace(getEnv("REDIS_ADDR", "")); addr != "" {
+		return addr
+	}
+	return getEnv("REDIS_HOST", "localhost") + ":" + getEnv("REDIS_PORT", "6379")
+}
+
 // Load reads configuration from environment variables.
 func Load() *Config {
 	grpcPort, _ := strconv.Atoi(getEnv("GRPC_PORT", "50057"))
@@ -58,7 +71,7 @@ func Load() *Config {
 		HTTPPort: getEnv("PORT", "8086"),
 
 		DatabaseURL:     getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/opus_casino?sslmode=disable"),
-		RedisAddr:       getEnv("REDIS_HOST", "localhost") + ":" + getEnv("REDIS_PORT", "6379"),
+		RedisAddr:       redisAddr(),
 		RedisPassword:   getEnv("REDIS_PASSWORD", ""),
 		RedisDB:         getIntEnv("REDIS_DB", 0),
 		WalletGRPCAddr:  getEnv("WALLET_GRPC_ADDR", "localhost:50053"),

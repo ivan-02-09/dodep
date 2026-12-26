@@ -14,7 +14,12 @@ use websocket_gateway::state::AppState;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // RUST_LOG is set in docker-compose; without EnvFilter the builder ignored
+    // it and the gateway was stuck at the default level.
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     tracing_subscriber::fmt()
+        .with_env_filter(filter)
         .with_target(false)
         .with_level(true)
         .json()

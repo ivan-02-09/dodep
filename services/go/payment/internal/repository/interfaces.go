@@ -49,6 +49,13 @@ type PaymentRepository interface {
 	// ListByUserID lists payments for a user with pagination
 	ListByUserID(ctx context.Context, userID int64, filter ListFilter) (*ListResult[domain.Payment], error)
 
+	// ListAll lists payments across all users (back office only).
+	//
+	// admin-bff's finance pages ask for the platform-wide ledger and pass no
+	// user id. ListByUserID always adds `WHERE user_id = ?`, so that call
+	// returned an empty page for user 0 instead of every deposit.
+	ListAll(ctx context.Context, filter ListFilter) (*ListResult[domain.Payment], error)
+
 	// CountByUserIDStatus counts payments by user and status
 	CountByUserIDStatus(ctx context.Context, userID int64, statuses []domain.PaymentStatus) (int64, error)
 }
@@ -75,6 +82,9 @@ type WithdrawalRepository interface {
 
 	// ListByUserID lists withdrawals for a user with pagination
 	ListByUserID(ctx context.Context, userID int64, filter ListFilter) (*ListResult[domain.Withdrawal], error)
+
+	// ListAll lists withdrawals across all users (back office only).
+	ListAll(ctx context.Context, filter ListFilter) (*ListResult[domain.Withdrawal], error)
 
 	// CountByUserIDStatus counts withdrawals by user and status
 	CountByUserIDStatus(ctx context.Context, userID int64, statuses []domain.WithdrawalStatus) (int64, error)

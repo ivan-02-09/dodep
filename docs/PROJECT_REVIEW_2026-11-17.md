@@ -97,8 +97,12 @@
 `apps/web/src/stores/auth-store.ts:189-199` — `persist` с `accessToken`, `refreshToken`, `isAuthenticated` в `localStorage`. Любой XSS = полный захват сессии. Админка сделана правильно (HttpOnly cookie + `withCredentials`), веб — нет.
 Там же баг: `lib/websocket.ts:169-173` берёт токен из `document.cookie` (`auth_token=...`), но **никто этот cookie не выставляет** (0 присваиваний `document.cookie`) → WebSocket-подписки молча не работают.
 
+> **Статус: закрыто (2026-11-17).** Токены выдаются HttpOnly-cookie (`access_token` с `Path=/`, `refresh_token` с `Path=/api`; `Secure`/`SameSite` из конфига), в `localStorage` попадает только признак сессии. `POST /refresh` читает cookie при пустом теле, WS-клиент больше не читает `document.cookie`, а полагается на cookie или явный токен.
+
 ### 2.8 WebSocket-gateway не проверяет токен
 `services/rust/websocket-gateway/src/api/handlers/ws_handler.rs:74-81`: `extract_user_id` парсит строку `user_123`, иначе `0`. JWT не декодируется и не верифицируется. Зная формат, клиент получает доступ к `Topic::UserBets(id)` / `UserBalance(id)` чужого пользователя — проверка `is_topic_visible_to` сравнивает с уже подделанным `user_id`.
+
+> **Статус: закрыто (2026-11-17).** Шлюз проверяет EdDSA-подпись access-токена (`iss=opus-casino-auth`, `token_type=access`), `user_id` берётся из проверенного `sub`. Источник токена: `Authorization: Bearer` → `?token=` → cookie `access_token`. Невалидный токен → `401`, ненастроенный ключ → `503` (fail-closed).
 
 ### 2.9 RLS в БД не работает (и не может работать)
 `libs/migrations/postgresql/008_rls_and_triggers.sql:13-46` включает RLS с политиками на `current_setting('app.current_user_id')`, но `set_current_user()` (строка 104) **не вызывается ни из Go, ни из Rust** (0 вхождений). Переменная не выставляется → политика = `id = NULL` → при роли без `BYPASSRLS` все выборки пустые, а при суперпользователе (а compose ходит `opus_app` без явных грантов) RLS обходится. Роли/`BYPASSRLS` в миграциях не создаются — только комментарий «Run as superuser».
@@ -200,3 +204,20 @@
 6. **Секреты** (§2.10): ротировать NOWPayments-ключи, вычистить из трёх файлов, добавить `.gitleaks.toml`, запретить дефолтный пароль сида.
 7. **Репо-гигиена** (§6): оставить один каталог skills (остальные — в `.gitignore`), удалить `gen/`, мёртвый код и `cmd/seed/*`.
 8. **CI** (§5.1): добавить `admin-bff` (lint+test+image) и `affiliate`/`rg` в матрицу, включить coverage-гейты.
+
+---
+
+## 9. Статус исправлений (2026-11-17)
+
+| Пункт §8 | Статус | Что сделано |
+|---|---|---|
+| 1. Сборка и запуск | ✅ | `SERVICE_PATH` передаётся во всех сервисам; `Dockerfile.go`/`Dockerfile.rust`/`Dockerfile.python`/`Dockerfile.web`/`Dockerfile.admin` имеют `curl` в runtime-стадии и healthcheck'и на `curl`; env-имена выровнены (`REDIS_ADDR`, `HTTP_PORT`, `*_SERVICE_ADDR`); `postgres` → `citusdata/citus:12.1`; миграции — через `postgres-migrate.sh` (без `.down.sql`); добавлены `rg` и `affiliate` в compose и nginx; web получил `/api/health`. |
+| 2. Веб-клиент | ✅ | Относительный base поддержан (`joinUrl`/`buildApiHref`), дублирование `/api/api/v1` убрано, `lib/api-client.ts` удалён. |
+| 3. Деньги | ✅ | `betting-engine` вызывает `wallet-core` через gRPC (`lock_stake` при place, `credit_win` при settle), валюта берётся из запроса/кошелька, а не хардкодом. |
+| 4. Админка | ✅ | `RequirePermission` применён к группам и деньгодвижущим роутам; TOTP валидируется (`VerifyTOTPForAdmin`); пути SPA↔BFF выровнены (`/admin/withdrawals/:id/{approve,decline}`, `/admin/players/:id/adjust-balance`); добавлен аудит и проверка `RowsAffected`; `admin-bff` получает `JWT_ED25519_*`/`ADMIN_BFF_*` и fail-fast по конфигу. |
+| 5. Сессии и WS | ✅ | HttpOnly cookie + refresh по cookie; WS проверяет EdDSA-токен. См. §2.7/§2.8. |
+| 6. Секреты | ⚠️ | Реальные ключи NOWPayments убраны из `.env.production.example`, `services/go/payment/config/dev.yaml`, `tools/dev-payment.ps1` (остались только `__CHANGE_ME_*`); добавлен `.gitleaks.toml` (default-правила + allowlist для примеров/docs/генерации/тестов); сид больше не использует `admin123` — требует `ADMIN_PASSWORD` длиной ≥ 12 или генерирует одноразовый. **Остаток:** сами ключи надо ротировать в NOWPayments, а из истории git их уже не удалить без перезаписи общих коммитов. |
+| 7. Репо-гигиена | ⏳ | Пер-сервисные `Dockerfile` удалены, лишние `cmd/seed/*` удалены; каталог `gen/` и дубли `skills/` ещё на месте. |
+| 8. CI | ⚠️ | Go-матрица расширена до `[auth,user,payment,bonus,casino,notification,kyc,admin-bff,affiliate,rg]`; coverage-гейты не добавлены. |
+
+Ограничение проверки: в песочнице нет `go`, `cargo`, `docker`, поэтому изменения на Go/Rust и compose не компилировались/не запускались — только статический анализ (баланс скобок, сверка с proto-генерацией, YAML/TOML-парсеры).

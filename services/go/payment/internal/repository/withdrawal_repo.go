@@ -123,6 +123,17 @@ func (r *withdrawalRepo) UpdateStatus(ctx context.Context, id int64, fromStatus,
 
 // ListByUserID lists withdrawals for a user with pagination
 func (r *withdrawalRepo) ListByUserID(ctx context.Context, userID int64, filter ListFilter) (*ListResult[domain.Withdrawal], error) {
+	return r.listWithdrawals(r.db.WithContext(ctx).Where("user_id = ?", userID), filter)
+}
+
+// ListAll lists withdrawals for every user (back office). ListByUserID always
+// filters on user_id, so a platform-wide query used to return an empty page.
+func (r *withdrawalRepo) ListAll(ctx context.Context, filter ListFilter) (*ListResult[domain.Withdrawal], error) {
+	return r.listWithdrawals(r.db.WithContext(ctx), filter)
+}
+
+// listWithdrawals applies status/cursor filters to an already-scoped query.
+func (r *withdrawalRepo) listWithdrawals(base *gorm.DB, filter ListFilter) (*ListResult[domain.Withdrawal], error) {
 	if filter.Limit <= 0 {
 		filter.Limit = 20
 	}
@@ -130,9 +141,7 @@ func (r *withdrawalRepo) ListByUserID(ctx context.Context, userID int64, filter 
 		filter.Limit = 100
 	}
 
-	query := r.db.WithContext(ctx).
-		Where("user_id = ?", userID).
-		Order("created_at DESC")
+	query := base.Order("created_at DESC")
 
 	// Apply status filter
 	if filter.Status != "" {

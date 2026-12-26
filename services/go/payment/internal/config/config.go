@@ -57,6 +57,11 @@ type ServerConfig struct {
 
 	Port           int `mapstructure:"port"`
 
+	// GRPCPort is the port the payment.v1 gRPC service listens on. It was
+	// hardcoded to 50055 in main.go, so the deployment could not move it and the
+	// logged value could disagree with the bound one.
+	GRPCPort int `mapstructure:"grpc_port"`
+
 	ReadTimeoutSec int `mapstructure:"read_timeout_sec"`
 
 	WriteTimeoutSec int `mapstructure:"write_timeout_sec"`
@@ -352,6 +357,12 @@ func (c *Config) Validate() error {
 
 	}
 
+	if c.Server.GRPCPort < 1 || c.Server.GRPCPort > 65535 {
+
+		return fmt.Errorf("server grpc_port must be between 1 and 65535")
+
+	}
+
 
 
 	// Validate database config
@@ -480,6 +491,10 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("environment", "development")
 
 	v.SetDefault("server.port", 8084)
+
+	// Same default as the previously hardcoded address; now overridable with
+	// PAYMENT_SERVER_GRPC_PORT.
+	v.SetDefault("server.grpc_port", 50055)
 
 	v.SetDefault("server.read_timeout_sec", 10)
 

@@ -21,6 +21,7 @@ type MockWithdrawalRepository struct {
 	GetByUUIDFunc           func(ctx context.Context, uuid string) (*domain.Withdrawal, error)
 	UpdateStatusFunc        func(ctx context.Context, id int64, fromStatus, toStatus domain.WithdrawalStatus) error
 	ListByUserIDFunc        func(ctx context.Context, userID int64, filter repository.ListFilter) (*repository.ListResult[domain.Withdrawal], error)
+	ListAllFunc             func(ctx context.Context, filter repository.ListFilter) (*repository.ListResult[domain.Withdrawal], error)
 	CountByUserIDStatusFunc func(ctx context.Context, userID int64, statuses []domain.WithdrawalStatus) (int64, error)
 }
 
@@ -69,6 +70,13 @@ func (m *MockWithdrawalRepository) UpdateStatus(ctx context.Context, id int64, f
 func (m *MockWithdrawalRepository) ListByUserID(ctx context.Context, userID int64, filter repository.ListFilter) (*repository.ListResult[domain.Withdrawal], error) {
 	if m.ListByUserIDFunc != nil {
 		return m.ListByUserIDFunc(ctx, userID, filter)
+	}
+	return &repository.ListResult[domain.Withdrawal]{}, nil
+}
+
+func (m *MockWithdrawalRepository) ListAll(ctx context.Context, filter repository.ListFilter) (*repository.ListResult[domain.Withdrawal], error) {
+	if m.ListAllFunc != nil {
+		return m.ListAllFunc(ctx, filter)
 	}
 	return &repository.ListResult[domain.Withdrawal]{}, nil
 }

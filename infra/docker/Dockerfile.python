@@ -43,13 +43,19 @@ COPY services/python/ ./services/python/
 # =============================================================================
 FROM python:3.11-slim-bookworm AS runtime
 
-# Install runtime dependencies
+# Install runtime dependencies.
+#
+# curl is required by the healthcheck below. It was never installed in this
+# stage, so every container reported unhealthy no matter what the app did (and
+# compose `depends_on: service_healthy` never unblocked dependants).
 RUN apt-get update && apt-get install -y \
     libffi8 \
     libssl3 \
     ca-certificates \
     tzdata \
-    && rm -rf /var/lib/apt/lists/*
+    curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 appuser
 
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
@@ -72,12 +78,18 @@ ARG SERVICE_NAME=fraud-ml
 # Expose default port
 EXPOSE 8000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+# Health check. `-fsS` makes curl fail on 4xx/5xx and keeps the body out of the
+# logs; the timeout is enforced by Docker.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
+    CMD curl -fsS -o /dev/null http://localhost:8000/health || exit 1
 
 # Set working directory based on service
 WORKDIR /app/${SERVICE_NAME}
+
+# Non-root: the service only reads its code and talks to the network. /app is
+# chowned so frameworks that write caches at import time keep working.
+RUN chown -R 10001:10001 /app
+USER 10001:10001
 
 # Run the application
 CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
